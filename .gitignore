@@ -1,0 +1,17 @@
+node_modules/
+.npm-cache/
+dist/
+*.log
+
+.env
+.env.*
+*.key
+*.pem
+screenshots/
+docs/*
+!docs/SOURCES.md
+scripts/*
+!scripts/verify-props.mjs
+!scripts/verify-public.mjs
+!scripts/verify-production-public.mjs
+ops-local/

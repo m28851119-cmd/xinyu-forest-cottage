@@ -1,0 +1,29 @@
+import {chromium} from '@playwright/test'
+import {readFileSync,writeFileSync} from 'node:fs'
+import ts from 'typescript'
+import assert from 'node:assert/strict'
+const source=ts.transpileModule(readFileSync('src/game/map.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText
+const {places,blocked}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'))
+const browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-proxy-server']})
+try{const page=await browser.newPage({viewport:{width:1440,height:1000}});const errors=[],results=[];page.on('pageerror',e=>errors.push(e.message));let privateRequests=0;
+await page.route('**/api/access/session',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({authorized:false,aiReady:true,remaining:30})}));await page.route('**/api/chat/messages',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({answer:'[测试响应] 这是公开聊天界面验证，非真实 AI 回复。'})}));await page.route('**/api/private/resume',r=>{privateRequests++;return r.fulfill({status:401,contentType:'application/json',body:JSON.stringify({message:'请验证通行证'})})});
+const check=n=>{results.push(n);console.log('PASS',n)};const state=()=>page.evaluate(()=>window.__cottage.state);
+await page.goto('http://127.0.0.1:5192');await page.waitForFunction(()=>window.__cottage?.state.x);
+async function hold(key,ms){await page.keyboard.down(key);await page.waitForTimeout(ms);await page.keyboard.up(key);await page.waitForTimeout(40)}
+async function axis(axis,target){for(let i=0;i<35;i++){const s=await state();const diff=target-s[axis];if(Math.abs(diff)<3)return;await hold(axis==='x'?(diff>0?'d':'a'):(diff>0?'s':'w'),Math.min(180,Math.max(18,Math.abs(diff)/130*1000)));}throw Error('movement stuck '+axis+' '+target+' '+JSON.stringify(await state()))}
+async function walkTo(target){const start=await state();const sx=Math.round(start.x/10)*10,sy=Math.round(start.y/10)*10;await axis('x',sx);await axis('y',sy);const tx=Math.round(target.x/10)*10,ty=Math.round(target.y/10)*10;let queue=[[sx,sy]],prev=new Map([[`${sx},${sy}`,null]]);let found=false
+ for(let i=0;i<queue.length;i++){const [x,y]=queue[i];if(x===tx&&y===ty){found=true;break}for(const [dx,dy] of [[10,0],[-10,0],[0,10],[0,-10]]){const nx=x+dx,ny=y+dy,k=`${nx},${ny}`;if(!prev.has(k)&&!blocked(nx-3,ny-3)&&!blocked(nx+3,ny+3)&&!blocked(nx-3,ny+3)&&!blocked(nx+3,ny-3)){prev.set(k,[x,y]);queue.push([nx,ny])}}}assert(found,'path reachable')
+ const path=[];let p=[tx,ty];while(p){path.unshift(p);p=prev.get(p.join(','))}const corners=[];for(let i=1;i<path.length;i++){if(i===path.length-1||(path[i+1][0]-path[i][0]!==path[i][0]-path[i-1][0])||(path[i+1][1]-path[i][1]!==path[i][1]-path[i-1][1]))corners.push(path[i])}
+ for(const [x,y] of corners){await axis('x',x);await axis('y',y)}
+}
+
+
+await walkTo(places.find(p=>p.id==='links').anchor);await page.keyboard.press('e');await page.locator('a[href="tel:17719510126"]').waitFor();await page.locator('a[href="mailto:17719510126@163.com"]').waitFor();assert.equal(await page.locator('dialog input[type=password]').count(),0);assert.equal(privateRequests,0);await page.screenshot({path:'screenshots/public-mailbox.png'});await page.keyboard.press('Escape');check('Public contacts without authentication or private API request');
+await walkTo(places.find(p=>p.id==='cat').anchor);await page.keyboard.press('e');await page.locator('#cat-question').waitFor();assert.equal(await page.locator('dialog input[type=password]').count(),0);await page.locator('#cat-question').fill('介绍公开项目');await page.getByRole('button',{name:'发送',exact:true}).click();await page.locator('.chat-message.assistant').waitFor();await page.screenshot({path:'screenshots/public-cat-chat-test.png'});await page.keyboard.press('Escape');check('Game chat is public and displays response');
+await walkTo(places.find(p=>p.id==='experience').anchor);await page.keyboard.press('e');await page.locator('#private-code-experience').waitFor();await page.keyboard.press('Escape');check('Internships still require passport');
+await walkTo({x:480,y:560});await page.screenshot({path:'screenshots/public-exit.png'});await hold('s',400);await page.waitForURL('http://127.0.0.1:5193/');await page.waitForTimeout(1800);await page.locator('.game-entry:visible').waitFor();await page.screenshot({path:'screenshots/official-game-entry.png'});check('Walking into bottom exit navigates to official local site');
+await page.locator('.game-entry:visible').click();await page.waitForURL('http://127.0.0.1:5192/');await page.waitForFunction(()=>window.__cottage?.state.x);check('Official header returns to game');
+await page.goto('http://127.0.0.1:5193/chat');const input=page.getByRole('textbox',{name:'向数字分身提问'});await input.waitFor();assert.equal(await page.locator('.chat-access').count(),0);await input.fill('介绍公开项目');await page.getByRole('button',{name:'发送问题'}).click();await page.getByText('[测试响应] 这是公开聊天界面验证，非真实 AI 回复。',{exact:true}).waitFor();await page.screenshot({path:'screenshots/official-public-chat-test.png'});check('Official chat works without passport');
+await page.goto('http://127.0.0.1:5193/experience');await page.getByRole('button',{name:/输入通行证，查看完整经历/}).waitFor();await page.setViewportSize({width:390,height:844});await page.goto('http://127.0.0.1:5193/');await page.waitForTimeout(1800);await page.locator('.game-entry:visible').waitFor();assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:'screenshots/official-mobile-game-entry.png'});check('Mobile header game entry fits and internships remain locked');
+assert.deepEqual(errors,[]);writeFileSync('docs/public-release-browser.json',JSON.stringify({results,errors,model:'Intercepted explicit test responses only; no paid model called.'},null,2))
+}finally{await browser.close()}

@@ -1,0 +1,23 @@
+{
+  "name": "xinyu-forest-cottage",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 5188 --strictPort",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 5189 --strictPort",
+    "test:browser": "node scripts/verify-public.mjs"
+  },
+  "dependencies": {
+    "vue": "^3.5.0",
+    "phaser": "4.2.1"
+  },
+  "devDependencies": {
+    "vite": "^6.4.0",
+    "typescript": "~5.8.3",
+    "vue-tsc": "^2.2.12",
+    "@vitejs/plugin-vue": "^5.2.4",
+    "@playwright/test": "^1.56.0"
+  }
+}

@@ -1,0 +1,10 @@
+import {defineConfig,type Plugin,type ProxyOptions} from 'vite'
+import vue from '@vitejs/plugin-vue'
+const target=process.env.RPG_API_TARGET||'http://127.0.0.1:8086'
+const origin=target.startsWith('https:')?'https://person.zhangxinyu.online':'http://127.0.0.1:5173'
+const allowed=new Set(['GET /api/access/session','GET /api/private/resume','POST /api/access/login','POST /api/access/logout','POST /api/chat/messages','DELETE /api/chat/session'])
+function localApiGuard():Plugin{const install=(server:any)=>{server.middlewares.use((req:any,res:any,next:()=>void)=>{if(!req.url?.startsWith('/api'))return next();const sameOrigin=`http://${req.headers.host}`;if(!allowed.has(`${req.method} ${req.url}`)||req.headers['x-portfolio-request']!=='1'||(req.headers.origin&&req.headers.origin!==sameOrigin)||req.headers['sec-fetch-site']==='cross-site'){res.statusCode=403;res.setHeader('Content-Type','application/json');res.end(JSON.stringify({message:'此请求不在小屋允许的接口范围内。'}));return}next()})};return{name:'cottage-local-api-guard',configureServer:install,configurePreviewServer:install}}
+const proxy:ProxyOptions={target,changeOrigin:true,secure:true,timeout:70000,proxyTimeout:65000,cookieDomainRewrite:'',configure(proxy){proxy.on('proxyReq',(out,req)=>{out.setHeader('Origin',origin);out.setHeader('Referer',origin+'/chat');out.setHeader('Sec-Fetch-Site','same-origin');const cookie=req.headers.cookie?.split(';').map(c=>c.trim()).find(c=>c.startsWith('RPGSESSION='));out.removeHeader('cookie');if(cookie)out.setHeader('Cookie','JSESSIONID='+cookie.slice('RPGSESSION='.length))});proxy.on('proxyRes',res=>{res.headers['cache-control']='no-store';const cookies=res.headers['set-cookie'];if(cookies)res.headers['set-cookie']=cookies.filter(c=>c.startsWith('JSESSIONID=')).map(c=>c.replace(/^JSESSIONID=/,'RPGSESSION=').replace(/;\s*Secure/gi,''))})}}
+export default defineConfig(({command,isPreview})=>({base:command==='build'||isPreview?(process.env.RPG_PUBLIC_BASE||'/rpg/'):'/',plugins:[localApiGuard(),vue()],server:{proxy:{'/api':proxy}},preview:{proxy:{'/api':proxy}},build:{rollupOptions:{output:{manualChunks:{phaser:['phaser']}}}}}))
+
+
