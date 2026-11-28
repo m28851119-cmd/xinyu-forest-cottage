@@ -3,7 +3,7 @@ import {CottageProps} from './props'
 import {landscape,character,catArt} from './art'
 import {world,places,blocked,type PlaceId} from './map'
 import {InputState} from './input'
-import {clearLine} from './pathfinding'
+import {withinReach,interactionDistance} from './interaction'
 export type View={x:number;y:number;zoom:number;width:number;height:number}
 export type Bridge={exit:()=>void;open:(id:PlaceId)=>void;near:(id:PlaceId|null)=>void;ready:()=>void;paused:()=>boolean;view:(v:View)=>void;hint:(text:string)=>void}
 export class Cottage extends Phaser.Scene{
@@ -28,7 +28,7 @@ export class Cottage extends Phaser.Scene{
  }
  setMouse(e:PointerEvent){const bounds=this.game.canvas.getBoundingClientRect();this.mouse={x:e.clientX-bounds.left,y:e.clientY-bounds.top}}
  cancelMove(){this.mouse=null;this.mousePointer=null}
- canInteract(id:PlaceId){const p=places.find(p=>p.id===id)!;return !!this.player&&Math.hypot(p.anchor.x-this.player.x,p.anchor.y-this.player.y)<52&&clearLine(this.player,p.anchor)}
+ canInteract(id:PlaceId){const p=places.find(p=>p.id===id)!;return !!this.player&&withinReach(this.player,p)}
  selectPlace(id:PlaceId){if(this.bridge.paused())return;if(this.canInteract(id)){this.cancelMove();this.bridge.open(id)}}
  resize(){const {width,height}=this.scale;const zoom=width<650?Math.max(width/550,height/640):Math.min(width/world.width,height/world.height);this.cameras.main.setZoom(zoom);if(width<650){this.cameras.main.setBounds(0,0,world.width,world.height);this.cameras.main.startFollow(this.player,true,1,1)}else {this.cameras.main.stopFollow();this.cameras.main.removeBounds();this.cameras.main.centerOn(480,320)}}
  interact(){if(this.nearest&&!this.bridge.paused()&&this.canInteract(this.nearest)){this.cancelMove();this.bridge.open(this.nearest)}}
@@ -36,7 +36,7 @@ export class Cottage extends Phaser.Scene{
  if(v.x||v.y)this.cancelMove();else if(this.mouse&&!paused){const target=this.cameras.main.getWorldPoint(this.mouse.x,this.mouse.y);const dx=target.x-this.player.x,dy=target.y-this.player.y;const distance=Math.hypot(dx,dy);if(distance>18)v={x:dx/distance,y:dy/distance}}
  if(v.x||v.y){this.props.stand();if(Math.abs(v.x)>Math.abs(v.y))this.direction=v.x<0?2:3;else this.direction=v.y<0?1:0;if(!blocked(this.player.x+v.x*step,this.player.y))this.player.x+=v.x*step;if(!blocked(this.player.x,this.player.y+v.y*step))this.player.y+=v.y*step;this.walk+=delta}else this.walk=0
  if(!this.props.sitting)this.player.setTexture(`player-${this.direction}-${this.walk?1+Math.floor(this.walk/160)%2:0}`)
- const nearest=places.filter(p=>this.canInteract(p.id)).sort((a,b)=>Math.hypot(a.anchor.x-this.player.x,a.anchor.y-this.player.y)-Math.hypot(b.anchor.x-this.player.x,b.anchor.y-this.player.y))[0];const id=nearest?.id??null;if(id!==this.nearest){this.nearest=id;this.bridge.near(id)}
+ const nearest=places.filter(p=>this.canInteract(p.id)).sort((a,b)=>interactionDistance(this.player,a)-interactionDistance(this.player,b))[0];const id=nearest?.id??null;if(id!==this.nearest){this.nearest=id;this.bridge.near(id)}
  this.flame.clear();const flicker=this.reduced.matches||paused?0:Math.floor(time/240)%3;this.flame.fillStyle(0xdc9553);this.flame.fillRect(661,350,18,13);this.flame.fillStyle(0xf4ca70);this.flame.fillRect(665,343-flicker*2,8,18);this.flame.fillStyle(0xffe3a0);this.flame.fillRect(668,351,5,11)
  if(!this.props.stretching&&!this.reduced.matches&&!paused)this.cat.setScale(2,2+Math.sin(time/1000)*.025)
  if(!paused&&!this.exiting&&this.player.x>=430&&this.player.x<=530&&this.player.y>=590){this.exiting=true;this.controls.clear();this.bridge.exit()}
